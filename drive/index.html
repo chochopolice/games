@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>大網白里ドライブ</title>
+<meta name="claude:search" content="大網白里ドライブ。スマホを傾けてハンドルを切る、運転席視点の3Dドライブシミュレーター。OpenStreetMapの実際の道路と建物をもとに千葉県大網白里市の大網駅周辺を再現し、P・R・N・D・Bのオートマで信号や一時停止を守って走る。driving simulator, car game.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#123f8c">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap">
+<style>
+:root{--blue:#123f8c;--deep:#0b2a60;--sign:#f6f7f4;--go:#0fbf8f;--stop:#e5402f;--amber:#f2b01e;--ink:#10151d}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#0b1220;color-scheme:dark;overscroll-behavior:none}
+body{font:500 15px/1.5 "Zen Kaku Gothic New","Hiragino Sans","Noto Sans JP",sans-serif;color:var(--sign);user-select:none;-webkit-user-select:none;touch-action:none;-webkit-touch-callout:none}
+button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:pointer;touch-action:none}
+button:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+#app{position:fixed;left:0;top:0;width:100vw;height:100vh;height:100dvh;overflow:hidden;transform-origin:0 0}
+#gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hide{display:none!important}
+/* 走行中のUI */
+#hud{position:absolute;inset:0;pointer-events:none}
+#hud button{pointer-events:auto}
+.ped{position:absolute;bottom:14px;border-radius:14px;background:rgba(12,16,24,.38);border:1.5px solid rgba(255,255,255,.34);overflow:hidden;display:flex;align-items:flex-end;justify-content:center}
+.ped i{position:absolute;left:0;right:0;bottom:0;height:0;opacity:.75}
+.ped span{position:relative;font-weight:900;font-size:14px;padding-bottom:9px;text-shadow:0 1px 3px #000}
+#gas{right:14px;width:88px;height:min(150px,39%)}#gas i{background:var(--go)}
+#brk{left:14px;width:112px;height:min(120px,31%)}#brk i{background:var(--stop)}
+#gear{position:absolute;left:136px;bottom:14px;display:flex;border-radius:12px;background:rgba(12,16,24,.55);padding:4px;gap:2px}
+#gear button{width:37px;height:46px;border-radius:9px;font-weight:900;font-size:19px;color:rgba(255,255,255,.66)}
+#gear button.on{background:var(--sign);color:var(--ink)}#gear button.on.r{background:var(--stop);color:#fff}
+#sig{position:absolute;right:112px;bottom:14px;display:flex;gap:6px}
+.ib{width:48px;height:46px;border-radius:12px;background:rgba(12,16,24,.55);display:grid;place-items:center}
+.ib svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.ib.on{background:var(--go);color:#06281e}.ib.w.on{background:var(--amber);color:#2b1d00}
+#top{position:absolute;top:10px;right:12px;display:flex;gap:6px}
+#nav{position:absolute;left:50%;top:10px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;background:var(--blue);box-shadow:inset 0 0 0 2px var(--sign);border-radius:10px;padding:5px 14px 5px 9px;font-size:20px;white-space:nowrap}#nav svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:3.6;stroke-linecap:round;stroke-linejoin:round}#nav b{font-weight:900}
+#msg{position:absolute;left:50%;top:60px;transform:translateX(-50%);padding:9px 18px;border-radius:10px;background:var(--blue);border:2px solid var(--sign);font-weight:900;font-size:16px;opacity:0;transition:opacity .25s;white-space:nowrap}
+#msg.v{opacity:1}#msg.bad{background:var(--stop)}#msg.ok{background:#0a7d5d}
+#stw{position:absolute;left:28%;right:28%;top:28%;bottom:74px;pointer-events:auto}
+/* 表紙: 道路の案内標識 */
+#cover{position:absolute;inset:0;display:grid;grid-template-columns:minmax(0,1.06fr) minmax(0,1fr);gap:14px;padding:max(14px,2.6vmin);background:linear-gradient(90deg,rgba(8,16,34,.5),rgba(8,16,34,.12) 60%,rgba(8,16,34,.42));align-items:stretch}
+#board{overflow:hidden;background:var(--blue);border-radius:16px;box-shadow:inset 0 0 0 4px var(--blue),inset 0 0 0 7px var(--sign),0 14px 40px rgba(0,0,0,.4);padding:clamp(14px,4.4vmin,26px) 24px;display:flex;flex-direction:column}
+h1{margin:0;font-weight:900;font-size:clamp(26px,5.4vmin + 8px,48px);line-height:1.05;letter-spacing:.01em}
+#board p{text-wrap:pretty;margin:6px 0 0;font-size:14px;line-height:1.42;opacity:.94}
+#dst{margin-top:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;padding-top:8px}
+#dst button{min-height:clamp(34px,9.6vmin,46px);border-radius:9px;text-align:left;padding:4px 11px;font-weight:700;font-size:14px;line-height:1.25;background:var(--deep)}
+#dst button.on{background:var(--sign);color:var(--blue)}
+#panel{display:flex;flex-direction:column;gap:9px;justify-content:flex-end;max-width:420px;width:100%;justify-self:end}
+.row{background:rgba(10,15,24,.74);border-radius:13px;padding:9px 11px;display:grid;grid-template-columns:62px minmax(0,1fr);align-items:center;gap:8px}
+.row b{font-weight:700;font-size:14px}
+.seg{display:flex;gap:3px;background:rgba(255,255,255,.1);border-radius:9px;padding:3px}
+.seg button{flex:1;min-height:38px;border-radius:7px;font-weight:700;font-size:14px;color:rgba(255,255,255,.8)}
+.seg button.on{background:var(--sign);color:var(--ink)}
+input[type=range]{width:100%;height:38px;accent-color:var(--amber);touch-action:none}
+#go{min-height:58px;border-radius:14px;background:var(--amber);color:#241800;font-weight:900;font-size:21px}
+#go:disabled{background:#4a5160;color:#cfd4dd}
+#credit{position:absolute;right:max(14px,2.6vmin);top:9px;font-size:13px;text-shadow:0 1px 3px #000}
+#credit a{color:inherit}
+#bar{height:6px;border-radius:3px;background:rgba(255,255,255,.2);overflow:hidden}#bar i{display:block;height:100%;width:2%;background:var(--amber);transition:width .2s}
+#menu,#res{position:absolute;inset:0;background:rgba(8,14,26,.66);display:grid;place-items:center;padding:14px}
+.card{width:min(560px,100%);max-height:100%;overflow:auto;background:#141c2a;border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:9px;touch-action:pan-y}
+.card .row{background:rgba(255,255,255,.06);grid-template-columns:92px minmax(0,1fr)}
+.card.two{width:min(760px,100%);display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.card.two h2,.card.two .btns{grid-column:1/-1}.card.two .row{grid-template-columns:78px minmax(0,1fr);padding:7px 10px}
+.card h2{margin:0 0 2px;font-size:20px;font-weight:900}.btns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.btns button{min-height:48px;border-radius:11px;background:rgba(255,255,255,.13);font-weight:700}.btns button.p{background:var(--amber);color:#241800;font-weight:900}
+#rs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}#rs div{background:rgba(255,255,255,.07);border-radius:11px;padding:9px 11px}#rs dt{font-size:13px;opacity:.8}#rs dd{margin:0;font-weight:900;font-size:25px;line-height:1.2}
+#rl{margin:0;padding:0 0 0 1.2em;font-size:14px;max-height:92px;overflow:auto}
+@media (max-width:640px) and (orientation:portrait) and (hover:hover){#cover{grid-template-columns:1fr}}
+@media (max-width:560px){.card.two{grid-template-columns:minmax(0,1fr)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="gl"></canvas>
+  <div id="hud" class="hide">
+    <div id="stw"></div>
+    <div id="nav" class="hide"><svg id="navA" viewBox="0 0 24 24"><path d="M12 21V4M5 11l7-7 7 7"/></svg><b id="navD"></b></div>
+    <div id="msg" role="status"></div>
+    <div id="top">
+      <button class="ib" id="bHorn" aria-label="クラクション"><svg viewBox="0 0 24 24"><path d="M4 10v4h3l6 4V6L7 10zM17 9c1.5 1.6 1.5 4.4 0 6M19.5 6.5c3 3 3 8 0 11"/></svg></button>
+      <button class="ib w" id="bLight" aria-label="ヘッドライト"><svg viewBox="0 0 24 24"><path d="M12 5c-5 0-8 3-8 7s3 7 8 7zM16 7h5M16 12h5M16 17h5"/></svg></button>
+      <button class="ib" id="bMenu" aria-label="メニュー"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    </div>
+    <button class="ped" id="brk" aria-label="ブレーキ"><i></i><span>ブレーキ</span></button>
+    <div id="sig">
+      <button class="ib" id="bL" aria-label="左ウインカー"><svg viewBox="0 0 24 24"><path d="M11 5l-7 7 7 7M4 12h16"/></svg></button>
+      <button class="ib" id="bR" aria-label="右ウインカー"><svg viewBox="0 0 24 24"><path d="M13 5l7 7-7 7M20 12H4"/></svg></button>
+    </div>
+    <div id="gear" role="group" aria-label="シフト"></div>
+    <button class="ped" id="gas" aria-label="アクセル"><i></i><span>アクセル</span></button>
+  </div>
+  <div id="cover">
+    <div id="board">
+      <h1>大網白里ドライブ</h1>
+      <p>大網駅のまわり1.6km四方を、実際の道路と建物の地図データから再現。信号と一時停止を守って走ろう。</p>
+      <div id="dst" role="group" aria-label="目的地"></div>
+    </div>
+    <div id="panel">
+      <div class="row"><b>時間帯</b><div class="seg" id="sTime"></div></div>
+      <div class="row"><b>ハンドル</b><div class="seg" id="sCtl"></div></div>
+      <div class="row"><b>画質</b><div class="seg" id="sQ"></div></div>
+      <div id="bar"><i></i></div>
+      <button id="go" disabled>街を準備しています</button>
+    </div>
+    <div id="credit">地図データ © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a></div>
+  </div>
+  <div id="menu" class="hide"><div class="card two">
+    <h2>メニュー</h2>
+    <div class="row"><b>目的地</b><div class="seg"><button id="mDst" class="on"></button></div></div>
+    <div class="row"><b>時間帯</b><div class="seg" id="mTime"></div></div>
+    <div class="row"><b>ハンドル</b><div class="seg" id="mCtl"></div></div>
+    <div class="row"><b>傾きの感度</b><input type="range" id="sens" min="0.5" max="2" step="0.05" aria-label="傾きの感度"></div>
+    <div class="row"><b>画質</b><div class="seg" id="mQ"></div></div>
+    <div class="row"><b>音</b><div class="seg" id="mSnd"></div></div>
+    <div class="btns"><button id="mCal">傾きを中央に</button><button id="mReset">道路へ戻す</button><button id="mClose" class="p">運転に戻る</button></div>
+  </div></div>
+  <div id="res" class="hide"><div class="card">
+    <h2 id="rt">目的地に到着しました</h2>
+    <dl id="rs"></dl><ul id="rl"></ul>
+    <div class="btns"><button id="rFree">自由に走る</button><button id="rMenu">目的地を選ぶ</button><button id="rNext" class="p">次の目的地へ</button></div>
+  </div></div>
+</div>
+<script type="module" src="js/main.js"></script>
+<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});</script>
+</body>
+</html>
