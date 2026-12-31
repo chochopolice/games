@@ -1,6 +1,8 @@
 // 共通部品: 乱数・頂点ビルダー・手続きテクスチャ
 import * as T from '../vendor/three.min.js';
 export { T };
+// 形のデータ（base64のJSON）を読む
+export async function bin(u) { const r = await fetch(u); if (!r.ok) throw new Error(u); const s = await r.json(); if (Uint8Array.fromBase64) return Uint8Array.fromBase64(s).buffer; const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < a.length; i++) a[i] = b.charCodeAt(i); return a.buffer; }
 export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export const lerp = (a, b, t) => a + (b - a) * t;
 export function rng(seed) { let s = seed >>> 0 || 1; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
@@ -84,37 +86,11 @@ export function normalFrom(h, n, s) { return tex(pixels(n, (x, y) => { const X =
 export function lum(c) { const n = c.width, d = c.getContext('2d').getImageData(0, 0, n, n).data, o = new Float32Array(n * n); for (let i = 0; i < o.length; i++) o[i] = d[i * 4] / 255; return o; }
 export const FONT = '"Noto Sans JP","Noto Sans CJK JP","Hiragino Sans","Yu Gothic",sans-serif';
 
-export function makeTextures() {
-  const X = {}, N = 512;
-  { // アスファルト
-    const big = noise(N, 4, 11, 4), fine = noise(N, 128, 5, 2), r = rng(3), h = new Float32Array(N * N);
-    for (let i = 0; i < h.length; i++) h[i] = fine[i] * .75 + (r() < .055 ? .5 : 0) + r() * .22;
-    const c = pixels(N, (x, y, i) => { const v = 70 + (big[i] - .5) * 34 + (h[i] - .45) * 52; return [v, v * .995, v * .985]; });
-    const g = c.getContext('2d'); g.strokeStyle = 'rgba(22,22,24,.5)'; g.lineWidth = 1.2;
-    for (let k = 0; k < 4; k++) { let x = r() * N, y = r() * N; g.beginPath(); g.moveTo(x, y); for (let j = 0; j < 22; j++) { x += (r() - .5) * 26; y += r() * 13; g.lineTo(x, y); } g.stroke(); }
-    X.road = tex(c); X.roadN = normalFrom(h, N, 1.1);
-  }
-  { // 歩道のインターロッキング
-    const n = noise(N, 32, 21, 3), c = canvas(N, N, g => { const r = rng(8); g.fillStyle = '#77736c'; g.fillRect(0, 0, N, N); const w = 64, h = 32; for (let y = 0; y < 16; y++) for (let x = -1; x < 8; x++) { const v = 146 + r() * 26 | 0; g.fillStyle = `rgb(${v},${v * .965 | 0},${v * .92 | 0})`; g.fillRect(x * w + (y % 2) * 32 + 1.5, y * h + 1.5, w - 3, h - 3); } const im = g.getImageData(0, 0, N, N); for (let i = 0; i < n.length; i++) { const k = .84 + n[i] * .32; for (let j = 0; j < 3; j++) im.data[i * 4 + j] *= k; } g.putImageData(im, 0, 0); });
-    X.walk = tex(c); X.walkN = normalFrom(lum(c), N, 1.6);
-  }
-  { // 草地・土
-    const a = noise(N, 6, 31, 5), b = noise(N, 64, 33, 3), r = rng(9);
-    X.land = tex(pixels(N, (x, y, i) => { const m = clamp((a[i] - .42) * 5, 0, 1), k = .68 + b[i] * .6 + (r() - .5) * .22; return [lerp(104, 134, m) * k, lerp(116, 122, m) * k, lerp(62, 92, m) * k]; }));
-    X.lawn = tex(pixels(N, (x, y, i) => { const k = .62 + b[i] * .62 + (r() - .5) * .3 + (a[i] - .5) * .4; return [92 * k, 128 * k, 54 * k]; }));
-    X.gravel = tex(pixels(N, (x, y, i) => { const k = .7 + b[i] * .5 + (r() - .5) * .3 + (a[i] - .5) * .3; return [160 * k, 154 * k, 144 * k]; }));
-    X.paddy = tex(canvas(N, N, g => { const q = pixels(N, (x, y, i) => { const row = Math.pow(Math.abs(Math.sin(y / N * Math.PI * 16)), .7), k = (.5 + row * .55) * (.72 + b[i] * .5) * (.85 + a[i] * .3); return [142 * k, 148 * k, 58 * k]; }); g.drawImage(q, 0, 0); g.globalAlpha = .5; const rr = rng(4); for (let k = 0; k < 9000; k++) { const y = ((rr() * 16 | 0) + .5 + (rr() - .5) * .8) / 16 * N, x = rr() * N; g.strokeStyle = rr() < .5 ? '#c0b455' : '#6f7f2e'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rr() - .5) * 6, y - 5 * rr()); g.stroke(); } }));
-  }
-  { // 外壁サイディング・ブロック塀・屋根瓦
-    const n = noise(N, 8, 41, 5), f = noise(N, 128, 44, 2);
-    const wall = pixels(N, (x, y, i) => { const b = y % 64, k = (b < 3 ? .72 : b < 6 ? 1.05 : 1) * (.93 + n[i] * .1) * (.95 + f[i] * .1); return [238 * k, 238 * k, 238 * k]; });
-    X.wall = tex(wall); X.wallN = normalFrom(lum(wall), N, 2);
-    const block = pixels(N, (x, y, i) => { const r = y / 64 | 0, b = y % 64, q = (x + (r % 2) * 64) % 128, k = (b < 4 || q < 4 ? .74 : 1) * (.72 + n[i] * .4) * (.86 + f[i] * .28); return [214 * k, 212 * k, 205 * k]; });
-    X.block = tex(block); X.blockN = normalFrom(lum(block), N, 2.2);
-    const bt = pixels(N, (x, y, i) => { const k = (.8 + n[i] * .26 + (f[i] - .5) * .1) * (x % 256 < 2 || y % 256 < 2 ? .82 : 1); return [226 * k, 224 * k, 217 * k]; }); X.beton = tex(bt); X.betonN = normalFrom(lum(bt), N, 1.2);
-    const h = new Float32Array(N * N); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) h[y * N + x] = Math.pow(Math.abs(Math.sin(x / N * Math.PI * 8)), .6) * .55 + (y % 64) / 64 * .45;
-    X.roof = tex(pixels(N, (x, y, i) => { const k = (.52 + h[i] * .5) * (y % 64 < 4 ? .55 : 1) * (.84 + n[i] * .34); return [230 * k, 230 * k, 230 * k]; })); X.roofN = normalFrom(h, N, 5);
-  }
+const pic = u => new Promise((ok, ng) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ng(new Error(u)); i.src = u; });
+export async function makeTextures(small) {
+  const X = {}, N = 512, L = ['road', 'walk', 'land', 'lawn', 'gravel', 'paddy', 'wall', 'wall2', 'wall3', 'block', 'beton', 'roof'], half = i => small ? canvas(i.width >> 1, i.height >> 1, (g, w, h) => g.drawImage(i, 0, 0, w, h)) : i;
+  const it = (i, srgb, rep = true) => { const t = new T.Texture(i); if (srgb) t.colorSpace = T.SRGBColorSpace; if (rep) t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = ANISO; t.needsUpdate = true; return t; };
+  await Promise.all([...L.map(async k => { const [c, n] = await Promise.all([pic(`tex/${k}.webp`), pic(`tex/${k}_n.webp`)]); X[k] = it(c, true); X[k + 'N'] = it(half(n), false); }), pic('tex/road_m.webp').then(i => X.roadM = it(i, false)), ...['leaf', 'needle', 'broad', 'tuft'].map(k => pic(`tex/${k}.webp`).then(i => X[k] = it(i, true, false)))]);
   { // 窓・扉アトラス 4x4
     const S = 256, lit = [4, 5, 7, 11, 13];
     const draw = (g, em) => { const r = rng(77); g.fillStyle = '#000'; g.fillRect(0, 0, 1024, 1024);
@@ -133,12 +109,7 @@ export function makeTextures() {
         else if (k === 14) { for (let j = 0; j < 22; j++) { g.fillStyle = j % 2 ? '#b9bab6' : '#a3a4a1'; g.fillRect(0, j * 12, S, 12); } }
         else { g.fillStyle = '#d8d7d2'; g.fillRect(0, 0, S, S); for (let j = 0; j < 20; j++) { g.fillStyle = 'rgba(60,60,60,.35)'; g.fillRect(j * 13, 18, 3, S - 30); } }
         g.restore(); } };
-    X.win = tex(canvas(1024, 1024, g => draw(g, false)), { repeat: false }); X.winE = tex(canvas(1024, 1024, g => draw(g, true)), { repeat: false });
-  }
-  { // 葉
-    const leaf = (cols, seed, S = 256) => { const t = tex(canvas(S, S, g => { const r = rng(seed); for (let k = 0; k < 620; k++) { const a = r() * 6.28, d = Math.sqrt(r()) * S * .45, x = S / 2 + Math.cos(a) * d, y = S / 2 + Math.sin(a) * d, s = 5 + r() * 9; g.save(); g.translate(x, y); g.rotate(r() * 6.28); g.fillStyle = cols[r() * cols.length | 0]; g.beginPath(); g.ellipse(0, 0, s, s * .45, 0, 0, 6.3); g.fill(); g.restore(); } }), { repeat: false }); return t; };
-    X.leaf = leaf(['#3f5f24', '#4d702b', '#5a7d33', '#345020', '#6c8d3c'], 5); X.needle = leaf(['#23421f', '#2c4d25', '#1c381b', '#365a2c'], 6); X.broad = leaf(['#567a2c', '#668c35', '#779b40', '#44661f', '#8aa349'], 7);
-    X.tuft = tex(canvas(256, 128, g => { const r = rng(14), cs = ['#66752f', '#7d8a3c', '#8f8f4b', '#55682a', '#a59a5b']; for (let k = 0; k < 230; k++) { const x = 14 + r() * 228, h = 24 + r() * 92, b = (r() - .5) * 40; g.strokeStyle = cs[r() * 5 | 0]; g.lineWidth = 1.4 + r() * 2.2; g.beginPath(); g.moveTo(x, 128); g.quadraticCurveTo(x, 128 - h * .6, x + b, 128 - h); g.stroke(); } }), { repeat: false });
+    const Z = small ? 1 : 2, big = em => canvas(1024 * Z, 1024 * Z, g => { g.scale(Z, Z); draw(g, em); }); X.win = tex(big(false), { repeat: false }); X.winE = tex(big(true), { repeat: false });
   }
   { // 白線（かすれ）
     const n = noise(256, 24, 61, 3), f = noise(256, 100, 62, 2);

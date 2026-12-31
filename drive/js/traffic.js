@@ -1,6 +1,6 @@
 // 道路グラフ・経路探索・他車の走行
 import { T, clamp, lerp, rng } from './lib.js';
-import { CAR_TYPES, CAR_COLORS } from './cars.js';
+import { SPECS, FLOW, paintFor } from './fleet.js';
 export const WID = { sec: 7.6, ter: 7, big: 14.6, res: 5.2, svc: 3.7 }, LIM = { sec: 50, ter: 40, big: 40, res: 30, svc: 20 };
 const LANE = { sec: 1.85, ter: 1.7, big: 5.3, res: 1.2, svc: .8 };
 export class Graph {
@@ -24,39 +24,39 @@ export class Graph {
   head(e, n) { const q = e.a == n ? this.at(e, Math.min(9, e.L)) : this.at(e, Math.max(0, e.L - 9)), p = this.nodes[n], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1; return [(q[0] - p[0]) / l, (q[1] - p[1]) / l]; } // 交差点から離れる向き
 }
 export class Traffic {
-  constructor(G, W, scene, n) {
-    this.G = G; this.W = W; this.R = rng(99); this.cars = []; this.dead = {};
+  constructor(G, W, fleet, n) {
+    this.fleet = fleet; this.G = G; this.W = W; this.R = rng(99); this.cars = []; this.dead = {};
     for (const s of W.signals) { const e = G.edges[s.ei], r = G.nearest(s.x, s.z, q => q === e); if (r) e.stop[s.nn] = { s: r.s, sig: s.type ? s : null }; }
-    this.mesh = {}; for (const k of CAR_TYPES) { const g = W.CG[k], mk = (q, m) => { const i = new T.InstancedMesh(q, m, n); i.frustumCulled = false; i.count = 0; i.instanceMatrix.setUsage(T.DynamicDrawUsage); scene.add(i); return i; }; this.mesh[k] = { b: mk(g.body, W.CM.body), d: mk(g.detail, W.CM.detail), r: mk(g.rear, new T.MeshBasicMaterial({ toneMapped: false })), f: mk(g.front, new T.MeshBasicMaterial({ toneMapped: false })) }; this.mesh[k].b.castShadow = this.mesh[k].d.castShadow = true; const c = new T.Color(1, 1, 1); for (let i = 0; i < n; i++) for (const q of 'brf') this.mesh[k][q].setColorAt(i, c); }
-    for (let i = 0; i < n; i++) this.cars.push({ type: i % 7 === 3 ? 'truck' : CAR_TYPES[i % 3], col: CAR_COLORS[(i * 5) % CAR_COLORS.length], path: null, off: 0 });
-    this.O = new T.Object3D(); this.c = new T.Color();
+    for (let i = 0; i < n; i++) { const type = FLOW[i % FLOW.length]; this.cars.push({ type, L: SPECS[type].L, col: paintFor(type, this.R), path: null, off: 0, spin: 0, steer: 0 }); }
   }
   lane(e, fwd) { const o = LANE[e.c], r = Math.min(WID[e.c] * .55 + 2.5, e.L * .32), P = [], n = Math.max(2, Math.ceil((e.L - 2 * r) / 4)); for (let i = 0; i <= n; i++) { const s = lerp(r, e.L - r, i / n), q = this.G.at(e, fwd ? s : e.L - s), d = fwd ? 1 : -1, dx = q[2] * d, dz = q[3] * d; P.push([q[0] + dz * o, q[1] - dx * o]); } return P; }
   extend(c) { // 次の道を選んで経路を継ぎ足す
-    const G = this.G, L = G.adj[c.to].filter(e => e !== c.e && e.c !== 'svc' && G.adj[e.a == c.to ? e.b : e.a].length > 1); if (!L.length) return false; const w = L.map(e => (e.c === 'res' ? .12 : 1) * (e.L > 12 ? 1 : .6)); let t = this.R() * w.reduce((a, b) => a + b, 0), e = L[0]; for (let i = 0; i < L.length; i++) { t -= w[i]; if (t <= 0) { e = L[i]; break; } }
+    const G = this.G, L = G.adj[c.to].filter(e => e !== c.e && e.c !== 'svc' && G.adj[e.a == c.to ? e.b : e.a].length > 1); if (!L.length) return false; const w = L.map(e => (e.c === 'res' ? (c.L > 6 ? .002 : .12) : 1) * (e.L > 12 ? 1 : .6)); let t = this.R() * w.reduce((a, b) => a + b, 0), e = L[0]; for (let i = 0; i < L.length; i++) { t -= w[i]; if (t <= 0) { e = L[i]; break; } }
     const fwd = e.a == c.to, N = this.lane(e, fwd), a = c.path[c.path.length - 1], a0 = c.path[c.path.length - 2], b = N[0], b1 = N[1], D = Math.hypot(b[0] - a[0], b[1] - a[1]), l0 = Math.hypot(a[0] - a0[0], a[1] - a0[1]) || 1, l1 = Math.hypot(b1[0] - b[0], b1[1] - b[1]) || 1, k = D * .4, p1 = [a[0] + (a[0] - a0[0]) / l0 * k, a[1] + (a[1] - a0[1]) / l0 * k], p2 = [b[0] - (b1[0] - b[0]) / l1 * k, b[1] - (b1[1] - b[1]) / l1 * k], n = Math.max(2, Math.ceil(D / 1.6));
     for (let i = 1; i < n; i++) { const t = i / n, u = 1 - t, q = j => u * u * u * a[j] + 3 * u * u * t * p1[j] + 3 * u * t * t * p2[j] + t * t * t * b[j]; this.push(c, [q(0), q(1)]); } N.forEach(p => this.push(c, p)); c.e = e; c.from = c.to; c.to = fwd ? e.b : e.a; this.mark(c); return true;
   }
   push(c, p) { const q = c.path[c.path.length - 1]; c.S.push(q ? c.S[c.S.length - 1] + Math.hypot(p[0] - q[0], p[1] - q[1]) : 0); c.path.push(p); }
-  mark(c) { const st = c.e.stop[c.to]; c.v0.push([c.S[c.S.length - 1], LIM[c.e.c] / 3.6 * (c.e.c === 'res' ? .72 : .93)]); if (st) { const back = c.e.b == c.to ? c.e.L - st.s : st.s, r = Math.min(WID[c.e.c] * .55 + 2.5, c.e.L * .32); c.stops.push({ s: c.S[c.S.length - 1] - Math.max(0, back - r) - 1, sig: st.sig, wait: 0 }); } }
+  mark(c) { const st = c.e.stop[c.to]; c.v0.push([c.S[c.S.length - 1], LIM[c.e.c] / 3.6 * (c.e.c === 'res' ? .72 : .93)]); if (st) { const back = c.e.b == c.to ? c.e.L - st.s : st.s, r = Math.min(WID[c.e.c] * .55 + 2.5, c.e.L * .32); c.stops.push({ s: c.S[c.S.length - 1] - Math.max(0, back - r) + 1.1 - c.L / 2, sig: st.sig, wait: 0 }); } }
   spawn(c, px, pz, first, hx, hz) {
-    const G = this.G; for (let k = 0; k < 30; k++) { const e = G.edges[this.R() * G.edges.length | 0]; if (e.c === 'svc' || e.c === 'res' && this.R() < .8 || e.L < 30) continue; const fwd = this.R() < .5, to = fwd ? e.b : e.a; if (G.adj[to].length < 2) continue; const P = this.lane(e, fwd), i = this.R() * (P.length - 2) | 0, p = P[i], dx = p[0] - px, dz = p[1] - pz, d = Math.hypot(dx, dz); if (d > 330 || d < (first ? 28 : 130) || (!first && d < 190 && dx * hx + dz * hz > 0) || Math.abs(p[0]) > 770 || Math.abs(p[1]) > 770) continue; if (this.cars.some(o => o !== c && o.path && Math.hypot(o.x - p[0], o.z - p[1]) < 14)) continue;
-      Object.assign(c, { path: [], S: [], v0: [], stops: [], e, to, from: fwd ? e.a : e.b, s: 0, v: 6, stuck: 0, ghost: 0, brake: false }); P.slice(i).forEach(q => this.push(c, q)); if (c.path.length < 2) { c.path = null; continue; } this.mark(c); this.pos(c); return; }
+    const G = this.G; for (let k = 0; k < 30; k++) { const e = G.edges[this.R() * G.edges.length | 0]; if (e.c === 'svc' || e.c === 'res' && (c.L > 6 || this.R() < .8) || e.L < 30) continue; const fwd = this.R() < .5, to = fwd ? e.b : e.a; if (G.adj[to].length < 2) continue; const P = this.lane(e, fwd), i = this.R() * (P.length - 2) | 0, p = P[i], dx = p[0] - px, dz = p[1] - pz, d = Math.hypot(dx, dz); if (d > 330 || d < (first ? 28 : 130) || (!first && d < 190 && dx * hx + dz * hz > 0) || Math.abs(p[0]) > 770 || Math.abs(p[1]) > 770) continue; if (this.cars.some(o => o !== c && o.path && Math.hypot(o.x - p[0], o.z - p[1]) < 9 + (o.L + c.L) / 2)) continue;
+      Object.assign(c, { held: false, path: [], S: [], v0: [], stops: [], e, to, from: fwd ? e.a : e.b, s: 0, v: 6, stuck: 0, ghost: 0, brake: false }); P.slice(i).forEach(q => this.push(c, q)); if (c.path.length < 2) { c.path = null; continue; } this.mark(c); this.pos(c); return; }
   }
   pos(c) { let i = c.i || 0; if (i >= c.S.length - 1 || c.S[i] > c.s) i = 0; while (i < c.S.length - 2 && c.S[i + 1] < c.s) i++; c.i = i; const a = c.path[i], b = c.path[i + 1], l = c.S[i + 1] - c.S[i] || 1, t = (c.s - c.S[i]) / l; c.x = lerp(a[0], b[0], t); c.z = lerp(a[1], b[1], t); const h = Math.atan2(-(b[0] - a[0]), -(b[1] - a[1])); if (c.h === undefined || !c.h) c.h = h; const d = Math.atan2(Math.sin(h - c.h), Math.cos(h - c.h)); c.h += Math.abs(d) > 1.2 ? d : d * .2; }
   update(dt, time, P, first) {
-    const cnt = {}; for (const k of CAR_TYPES) cnt[k] = 0; const px = P.x, pz = P.z;
+    const px = P.x, pz = P.z, F = this.fleet; F.begin(P); for (const q of this.W.parkedNear(px, pz)) F.add(q.type, q);
     for (const c of this.cars) {
       if (!c.path || Math.hypot(c.x - px, c.z - pz) > 350) { c.path = null; c.h = 0; this.spawn(c, px, pz, first, P.fx, P.fz); if (!c.path) continue; }
+      let a = 0; if (c.held) { c.v = 0; c.brake = true; } else { // 事故の相手はその場に止まる
       if (c.S[c.S.length - 1] - c.s < 60 && !c.end) if (!this.extend(c)) c.end = true; if (c.end && c.S[c.S.length - 1] - c.s < 3) { c.end = false; c.path = null; continue; }
       while (c.v0.length > 1 && c.v0[0][0] < c.s) c.v0.shift(); let vt = c.v0[0][1]; const fx = -Math.sin(c.h), fz = -Math.cos(c.h);
       let j = c.i; for (let k = 0; k < 9 && j + 2 < c.path.length; k++, j++) { const a = c.path[j], b = c.path[j + 1], d = c.path[j + 2], u = [b[0] - a[0], b[1] - a[1]], w = [d[0] - b[0], d[1] - b[1]], lu = Math.hypot(...u), lw = Math.hypot(...w), an = Math.abs(Math.atan2(u[0] * w[1] - u[1] * w[0], u[0] * w[0] + u[1] * w[1])), kap = an / ((lu + lw) / 2 || 1), vc = Math.sqrt(2.3 / Math.max(kap, 1e-3)), ds = Math.max(0, c.S[j] - c.s); vt = Math.min(vt, Math.sqrt(vc * vc + 2 * 1.8 * ds)); }
-      let gap = 60, vl = 0; if (c.ghost > 0) c.ghost -= dt; else { const chk = (x, z, h, v, L) => { const dx = x - c.x, dz = z - c.z, f = dx * fx + dz * fz, l = Math.abs(-dx * fz + dz * fx); if (f < 1 || f > 45 || l > 1.75) return; const ch = Math.cos(h - c.h); if (ch < -.3 && f > 7) return; const g = f - L; if (g < gap) { gap = g; vl = Math.max(0, v * ch); } }; for (const o of this.cars) if (o !== c && o.path) chk(o.x, o.z, o.h, o.v, 4.2); chk(px, pz, P.h, P.v, 4.3); }
+      let gap = 60, vl = 0; if (c.ghost > 0) c.ghost -= dt; else { const chk = (x, z, h, v, L) => { const dx = x - c.x, dz = z - c.z, f = dx * fx + dz * fz, l = Math.abs(-dx * fz + dz * fx); if (f < 1 || f > 45 || l > 1.75) return; const ch = Math.cos(h - c.h); if (ch < -.3 && f > 7) return; const g = f - L; if (g < gap) { gap = g; vl = Math.max(0, v * ch); } }; for (const o of this.cars) if (o !== c && o.path) chk(o.x, o.z, o.h, o.v, (o.L + c.L) / 2 + .1); chk(px, pz, P.h, P.v, (4.3 + c.L) / 2 + .1); }
       while (c.stops.length && c.stops[0].s < c.s - .5) c.stops.shift(); const st = c.stops[0]; let hold = false; if (st) { const d = st.s - c.s; if (d < 45) { if (st.sig) { const q = this.W.sigState(st.sig.set, st.sig.g, time); if (q === 2 || q === 1 && d > c.v * c.v / 5) hold = true; } else { if (st.wait < 1.1) { hold = true; if (d < 2.2 && c.v < .4) st.wait += dt; } } if (hold && d < gap) { gap = Math.max(.1, d + 1.6); vl = 0; } } }
-      const want = 2 + c.v * 1.1 + Math.max(0, c.v * (c.v - vl) / 4.6), a = clamp(1.9 * (1 - Math.pow(c.v / Math.max(vt, .5), 4) - Math.pow(want / Math.max(gap, .3), 2)), -7, 1.9); c.v = Math.max(0, c.v + a * dt); c.brake = a < -.7 || c.v < .15; if (c.v < .2 && !hold) { c.stuck += dt; if (c.stuck > 9) { c.stuck = 0; if (Math.hypot(px - c.x, pz - c.z) > 9) c.ghost = 3; } } else c.stuck = 0; c.s += c.v * dt; this.pos(c);
-      const M = this.mesh[c.type], i = cnt[c.type]++, O = this.O; O.position.set(c.x, 0, c.z); O.rotation.set(clamp(-a * .006, -.03, .03), c.h, 0, 'YXZ'); O.updateMatrix(); for (const q of 'bdrf') M[q].setMatrixAt(i, O.matrix); M.b.setColorAt(i, c.type === 'truck' ? CAR_COLORS[0] : c.col); M.r.setColorAt(i, this.c.setScalar(0).setRGB(c.brake ? 3.2 : .2 + this.off * .7, c.brake ? .12 : .012, .01)); M.f.setColorAt(i, this.c.setScalar(.35 + this.off * 5));
+      const want = 2 + c.v * 1.1 + Math.max(0, c.v * (c.v - vl) / 4.6), ac = clamp(1.9 * (1 - Math.pow(c.v / Math.max(vt, .5), 4) - Math.pow(want / Math.max(gap, .3), 2)), -7, 1.9); a = ac; c.v = Math.max(0, c.v + a * dt); c.brake = a < -.7 || c.v < .15; if (c.v < .2 && !hold) { c.stuck += dt; if (c.stuck > 9) { c.stuck = 0; if (Math.hypot(px - c.x, pz - c.z) > 9) c.ghost = 3; } } else c.stuck = 0; c.s += c.v * dt; this.pos(c);
+      }
+      const dh = c.ph === undefined ? 0 : Math.atan2(Math.sin(c.h - c.ph), Math.cos(c.h - c.ph)), ds = Math.max(c.v * dt, .004); c.ph = c.h; c.spin = (c.spin + c.v * dt / .33) % 6.2832; c.steer += (clamp(dh / ds * c.L * .58, -.6, .6) - c.steer) * Math.min(1, dt * 6); c.pit = lerp(c.pit || 0, clamp(-a * .006, -.022, .03) * -1, Math.min(1, dt * 6)); c.rol = lerp(c.rol || 0, clamp(dh / Math.max(dt, .004) * c.v * .006, -.03, .03), Math.min(1, dt * 5));
+      c.y = 0; c.pitch = -c.pit; c.roll = c.rol; c.brake2 = c.brake ? 4.5 : .25 + this.off * 1.1; F.add(c.type, { x: c.x, y: 0, z: c.z, h: c.h, pitch: c.pitch, roll: c.roll, spin: c.spin, steer: c.steer, col: c.col, brake: c.brake ? 4.5 : this.off * 1.1, head: .12 + this.off * 6, move: c.v > 1.5, beacon: 0 });
     }
-    for (const k of CAR_TYPES) for (const q of 'bdrf') { const m = this.mesh[k][q]; m.count = cnt[k]; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
   }
   off = 0;
 }

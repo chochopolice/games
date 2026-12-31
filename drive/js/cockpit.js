@@ -2,7 +2,12 @@
 import { T, Geo, noise, normalFrom, tex, pixels, canvas, clamp, lerp, FONT } from './lib.js';
 import * as TT from '../vendor/three.min.js';
 export const EYE = new T.Vector3(.36, 1.36, -.02);
-export function buildCockpit(aniso) {
+// root 以下の動かない部品を素材ごとに1つへまとめる（skip 以下は触らない）
+export function mergeStatic(root, skip = []) {
+  root.updateMatrixWorld(true); const inv = root.matrixWorld.clone().invert(), B = new Map(), walk = o => { for (const c of o.children) { if (skip.includes(c)) continue; if (c.isMesh && !c.isSkinnedMesh && !c.isInstancedMesh && c.visible) { const k = c.material.uuid + c.castShadow + c.receiveShadow; let l = B.get(k); if (!l) B.set(k, l = []); l.push(c); } walk(c); } }; walk(root);
+  for (const l of B.values()) { if (l.length < 2) continue; const G = l.map(m => { let g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); g.clearGroups(); g.applyMatrix4(new T.Matrix4().multiplyMatrices(inv, m.matrixWorld)); return g; }), g = TT.mergeGeometries(G); if (!g) continue; const q = new T.Mesh(g, l[0].material); q.castShadow = l[0].castShadow; q.receiveShadow = l[0].receiveShadow; for (const m of l) m.children.length ? (m.geometry = new T.BufferGeometry()) && (m.visible = m.children.length > 0) : m.removeFromParent(); root.add(q); }
+}
+export function buildCockpit(small) {
   const cab = new T.Scene(), add = (g, m, p, o = cab) => { const q = new T.Mesh(g, m); if (p) q.position.set(...p); q.castShadow = q.receiveShadow = true; o.add(q); return q; };
   const N = 256, gr = noise(N, 40, 5, 3), grain = normalFrom(gr, N, 3.2); grain.repeat.set(9, 9);
   const weave = new Float32Array(N * N); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) { const a = (x >> 3) + (y >> 3) & 1, u = (x % 8) / 8, v = (y % 8) / 8; weave[y * N + x] = (a ? Math.sin(u * 3.14) : Math.sin(v * 3.14)) * .8 + gr[y * N + x] * .3; }
@@ -20,7 +25,7 @@ export function buildCockpit(aniso) {
 
   const RB = (w, h, d, r, s = 4) => new TT.RoundedBoxGeometry(w, h, d, s, r);
   // メーター
-  const mk = (w, h) => { const c = canvas(w, h, () => { }), t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return [c.getContext('2d'), t]; };
+  const mk = (w, h) => { const k = small ? .67 : 1, c = canvas(w * k | 0, h * k | 0, q => q.scale(k, k)), t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4; return [c.getContext('2d'), t]; };
   const [meterCtx, meterT] = mk(768, 240), [navCtx, navT] = mk(768, 448);
   const mScreen = t => { const m = new T.MeshStandardMaterial({ color: 0x050505, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 1, roughness: .22 }); return m; };
   const mm = mScreen(meterT), nm = mScreen(navT);
@@ -76,6 +81,7 @@ export function buildCockpit(aniso) {
   // 照明
   const sun = new T.DirectionalLight(0xffffff, 3); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -1.7, right: 1.7, top: 1.7, bottom: -1.7, near: .1, far: 8 }); sun.shadow.bias = -.0012; sun.shadow.normalBias = .012; sun.target.position.set(0, 1, -.6); cab.add(sun, sun.target);
   const hemi = new T.HemisphereLight(0xcfe0f0, 0x4a4640, .8); cab.add(hemi); const glow = new T.PointLight(0x9fd0ff, 0, 1.4); glow.position.set(.2, 1.1, -.75); cab.add(glow);
+  { const st = column.userData.stalk; mergeStatic(wheel); mergeStatic(lever); mergeStatic(st); mergeStatic(column, [wheel, st]); mergeStatic(cab, [column, lever]); }
   const v = new T.Vector3();
   return {
     cab, meterCtx, meterT, navCtx, navT, mirrors, wheel, lever, drawGate, sun, hemi, glow, mm, nm, column,
